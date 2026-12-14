@@ -1,7 +1,7 @@
 ---
-last_updated: 2026-11-03
+last_updated: 2026-12-14
 updated_by: agent
-trigger: Updated getDashboardStats to aggregate class_owners with crm_class_registrations for accurate class count and add totalStudents & totalWalletBalance platform metrics.
+trigger: Documented payment_report_number and whatsapp_number columns on class_owners (with SQL migration and fallback storage in crm_class_registrations.notes) and removed unused WhatsApp/report-sending workflow.
 table_count: 7 (CRM-specific new tables: crm_users, salespeople, class_salesperson_assignments, salesperson_commissions, crm_class_registrations, employees, crm_expenses) + 2 (added shared tables)
 ---
 
@@ -184,6 +184,8 @@ Academy owner profiles.
 | payment_board_username | VARCHAR(100) | Username for payment board |
 | payment_board_password | VARCHAR(100) | Password for payment board |
 | wallet_balance_cache | NUMERIC(10,2) | Cached wallet balance for class owner |
+| payment_report_number | VARCHAR(20) | Dedicated phone number for sending payment reports to the class owner |
+| whatsapp_number | VARCHAR(20) | Dedicated WhatsApp messaging number for the class owner |
 
 #### `wallets`
 One wallet per class owner.
@@ -298,6 +300,8 @@ ALTER TABLE public.class_owners ADD COLUMN IF NOT EXISTS payment_board_enabled B
 ALTER TABLE public.class_owners ADD COLUMN IF NOT EXISTS payment_board_username VARCHAR(100);
 ALTER TABLE public.class_owners ADD COLUMN IF NOT EXISTS payment_board_password VARCHAR(100);
 ALTER TABLE public.class_owners ADD COLUMN IF NOT EXISTS wallet_balance_cache NUMERIC(10,2) DEFAULT 0.00;
+ALTER TABLE public.class_owners ADD COLUMN IF NOT EXISTS payment_report_number VARCHAR(20);
+ALTER TABLE public.class_owners ADD COLUMN IF NOT EXISTS whatsapp_number VARCHAR(20);
 
 -- wallets
 CREATE TABLE IF NOT EXISTS public.wallets (
@@ -444,7 +448,7 @@ GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO postgres, anon, authen
 ## 14. Key User Action Data Flows
 
 ### Class Registration (CRM)
-1. CRM admin fills Onboarding Wizard → `users` INSERT (OWNER role, with custom Section A credentials) → `class_owners` INSERT → `wallets` INSERT (with custom deduction rate) → `crm_class_registrations` INSERT (with serialized JSON notes containing address, pincode, state, alternate mobile, `paymentBoardEnabled` flag, `classPhotoUrl`, `ownerPhotoUrl`, `classLogoUrl`, and optionally `paymentBoardUsername` and `paymentBoardPassword` if Section B credentials are enabled)
+1. CRM admin fills Onboarding Wizard → `users` INSERT (OWNER role, with custom Section A credentials) → `class_owners` INSERT (including `payment_report_number`, `whatsapp_number`, `institute_id`, `device_id`, logo & photo URLs) → `wallets` INSERT (with custom deduction rate) → `crm_class_registrations` INSERT (with serialized JSON notes containing address, pincode, state, alternate mobile, `paymentReportNumber`, `whatsappNumber`, `paymentBoardEnabled` flag, `classPhotoUrl`, `ownerPhotoUrl`, `classLogoUrl`, and optionally `paymentBoardUsername` and `paymentBoardPassword` if Section B credentials are enabled)
 2. If salesperson assigned → `class_salesperson_assignments` INSERT. (Commissions are calculated dynamically live based on enrolled student counts: `students * commission_per_student`)
 
 ### Wallet Top-up (CRM)

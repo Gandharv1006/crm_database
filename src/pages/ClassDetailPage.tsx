@@ -44,7 +44,8 @@ import {
   updateClassCredentials,
   setupClassCredentials,
   disableClassCredentials,
-  updateClassFullDetails
+  updateClassFullDetails,
+  isValidPhoneInput
 } from "@/services/db";
 import { isSuperAdmin } from "@/services/auth";
 import { downloadCSV, downloadPDF } from "@/services/export";
@@ -259,6 +260,8 @@ export default function ClassDetailPage() {
   let stateText = "—";
   let pincodeText = "—";
   let alternateMobile = "—";
+  let paymentReportNumber = owner.payment_report_number || "";
+  let whatsappNumber = owner.whatsapp_number || "";
   let rawNotes = reg.notes || "";
   let classLogo = owner.class_logo_url || "";
   let classPhoto = owner.class_photo_url || "";
@@ -273,6 +276,8 @@ export default function ClassDetailPage() {
       stateText = parsed.state || "—";
       pincodeText = parsed.pincode || "—";
       alternateMobile = parsed.alternateMobile || "—";
+      if (!paymentReportNumber && parsed.paymentReportNumber) paymentReportNumber = String(parsed.paymentReportNumber).trim();
+      if (!whatsappNumber && parsed.whatsappNumber) whatsappNumber = String(parsed.whatsappNumber).trim();
       rawNotes = parsed.notes || "";
       if (!classLogo && parsed.classLogoUrl) classLogo = parsed.classLogoUrl;
       if (!classPhoto && parsed.classPhotoUrl) classPhoto = parsed.classPhotoUrl;
@@ -406,6 +411,18 @@ export default function ClassDetailPage() {
                   <span className={styles.infoLabel}>Contact:</span>
                   <span className={clsx(styles.infoValue, "font-mono")}>
                     {user.mobile || owner.contact} {alternateMobile !== "—" && ` / ${alternateMobile}`}
+                  </span>
+                </div>
+                <div className={styles.infoRow}>
+                  <span className={styles.infoLabel}>Payment Report No.:</span>
+                  <span className={clsx(styles.infoValue, "font-mono")}>
+                    {paymentReportNumber || "—"}
+                  </span>
+                </div>
+                <div className={styles.infoRow}>
+                  <span className={styles.infoLabel}>WhatsApp Msg No.:</span>
+                  <span className={clsx(styles.infoValue, "font-mono")}>
+                    {whatsappNumber || "—"}
                   </span>
                 </div>
                 <div className={styles.infoRow}>
@@ -1293,6 +1310,8 @@ function EditClassDialog({
     ownerMobile: owner.users?.mobile || owner.contact || "",
     ownerEmail: owner.users?.email || "",
     alternateMobile: initialNotes.alternateMobile || "",
+    paymentReportNumber: owner.payment_report_number || initialNotes.paymentReportNumber || "",
+    whatsappNumber: owner.whatsapp_number || initialNotes.whatsappNumber || "",
     officeAddress: initialNotes.officeAddress || "",
     state: initialNotes.state || "",
     pincode: initialNotes.pincode || "",
@@ -1332,6 +1351,14 @@ function EditClassDialog({
       toast.error("Owner Email is required");
       return;
     }
+    if (!isValidPhoneInput(form.paymentReportNumber)) {
+      toast.error("Payment Report Sending Number must be a valid 10-15 digit number");
+      return;
+    }
+    if (!isValidPhoneInput(form.whatsappNumber)) {
+      toast.error("WhatsApp Messaging Number must be a valid 10-15 digit number");
+      return;
+    }
 
     setSaving(true);
     try {
@@ -1360,6 +1387,8 @@ function EditClassDialog({
         ownerMobile: form.ownerMobile.trim(),
         ownerEmail: form.ownerEmail.trim(),
         alternateMobile: form.alternateMobile.trim(),
+        paymentReportNumber: form.paymentReportNumber.trim(),
+        whatsappNumber: form.whatsappNumber.trim(),
         officeAddress: form.officeAddress.trim(),
         state: form.state.trim(),
         pincode: form.pincode.trim(),
@@ -1499,6 +1528,46 @@ function EditClassDialog({
               <div className={clsx(styles.fieldGroup, "sm:col-span-2")}>
                 <label className={styles.fieldLabel}>Email Address *</label>
                 <input className="input-field" type="email" value={form.ownerEmail} onChange={(e) => set("ownerEmail", e.target.value)} required />
+              </div>
+              <div className={styles.fieldGroup}>
+                <div className={styles.commLabelRow}>
+                  <label className={styles.fieldLabel}>Payment Report Sending No.</label>
+                  {form.ownerMobile && (
+                    <button
+                      type="button"
+                      className={styles.sameAsOwnerBtn}
+                      onClick={() => set("paymentReportNumber", form.ownerMobile)}
+                    >
+                      Same as Mobile
+                    </button>
+                  )}
+                </div>
+                <input
+                  className="input-field font-mono"
+                  placeholder="e.g. 9876543210 (Payment reports)"
+                  value={form.paymentReportNumber}
+                  onChange={(e) => set("paymentReportNumber", e.target.value)}
+                />
+              </div>
+              <div className={styles.fieldGroup}>
+                <div className={styles.commLabelRow}>
+                  <label className={styles.fieldLabel}>WhatsApp Messaging No.</label>
+                  {form.ownerMobile && (
+                    <button
+                      type="button"
+                      className={styles.sameAsOwnerBtn}
+                      onClick={() => set("whatsappNumber", form.ownerMobile)}
+                    >
+                      Same as Mobile
+                    </button>
+                  )}
+                </div>
+                <input
+                  className="input-field font-mono"
+                  placeholder="e.g. 9876543210 (WhatsApp messages)"
+                  value={form.whatsappNumber}
+                  onChange={(e) => set("whatsappNumber", e.target.value)}
+                />
               </div>
             </div>
           </div>

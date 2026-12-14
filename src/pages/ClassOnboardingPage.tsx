@@ -7,9 +7,10 @@ import {
   Lock,
   CheckCircle,
   FileText,
-  Loader2
+  Loader2,
+  MessageCircle
 } from "lucide-react";
-import { getAllSalespeople, addNewClass } from "@/services/db";
+import { getAllSalespeople, addNewClass, isValidPhoneInput } from "@/services/db";
 import { getUser } from "@/services/auth";
 import { toast } from "sonner";
 import PhotoUploadField from "@/components/PhotoUploadField";
@@ -40,6 +41,8 @@ export default function ClassOnboardingPage() {
     ownerFullName: "",
     ownerMobile: "",
     alternateMobile: "",
+    paymentReportNumber: "",
+    whatsappNumber: "",
     ownerEmail: "",
     salespersonId: "",
     classPhotoFile: null as File | null,
@@ -114,6 +117,14 @@ export default function ClassOnboardingPage() {
       }
       if (form.pincode && !/^\d{6}$/.test(form.pincode)) {
         toast.error("Pincode must be a 6-digit number");
+        return false;
+      }
+      if (!isValidPhoneInput(form.paymentReportNumber)) {
+        toast.error("Payment Report Sending Number must be a valid 10-15 digit phone number");
+        return false;
+      }
+      if (!isValidPhoneInput(form.whatsappNumber)) {
+        toast.error("WhatsApp Messaging Number must be a valid 10-15 digit phone number");
         return false;
       }
       if (Number(form.deductionPerStudent) <= 0) {
@@ -235,6 +246,8 @@ export default function ClassOnboardingPage() {
         state: form.state,
         pincode: form.pincode,
         alternateMobile: form.alternateMobile,
+        paymentReportNumber: form.paymentReportNumber.trim(),
+        whatsappNumber: form.whatsappNumber.trim(),
         notes: form.notes,
         paymentBoardEnabled: enablePaymentBoard,
         classPhotoUrl: classUrl,
@@ -272,6 +285,8 @@ export default function ClassOnboardingPage() {
         classPhotoUrl: classUrl,
         ownerPhotoUrl: ownerUrl,
         classLogoUrl: logoUrl,
+        paymentReportNumber: form.paymentReportNumber.trim(),
+        whatsappNumber: form.whatsappNumber.trim(),
       });
 
       toast.success("Class registered successfully!");
@@ -387,6 +402,74 @@ export default function ClassOnboardingPage() {
                     value={form.alternateMobile}
                     onChange={(e) => handleChange("alternateMobile", e.target.value)}
                   />
+                </div>
+                <div className={clsx(styles.commBox, styles.colSpan2)}>
+                  <div className={styles.commHeader}>
+                    <span className={styles.commTitle}>
+                      <MessageCircle size={15} />
+                      Report Sharing & WhatsApp Numbers
+                    </span>
+                    {form.ownerMobile && (
+                      <button
+                        type="button"
+                        className={styles.quickFillBtn}
+                        onClick={() => {
+                          handleChange("paymentReportNumber", form.ownerMobile);
+                          handleChange("whatsappNumber", form.ownerMobile);
+                        }}
+                      >
+                        Use Owner Mobile for Both
+                      </button>
+                    )}
+                  </div>
+                  <div className={styles.grid2Col}>
+                    <div className={styles.fieldGroup}>
+                      <div className={styles.labelRow}>
+                        <label className={styles.fieldLabel}>Payment Report Sending No.</label>
+                        {form.ownerMobile && (
+                          <button
+                            type="button"
+                            className={styles.quickFillBtn}
+                            onClick={() => handleChange("paymentReportNumber", form.ownerMobile)}
+                          >
+                            Same as Owner
+                          </button>
+                        )}
+                      </div>
+                      <input
+                        className="input-field font-mono"
+                        placeholder="e.g. 9876543210 (Payment reports recipient)"
+                        value={form.paymentReportNumber}
+                        onChange={(e) => handleChange("paymentReportNumber", e.target.value)}
+                      />
+                      <span className={styles.fieldHint}>
+                        Payment & wallet reports to the owner will be sent specifically to this number.
+                      </span>
+                    </div>
+                    <div className={styles.fieldGroup}>
+                      <div className={styles.labelRow}>
+                        <label className={styles.fieldLabel}>WhatsApp Messaging No.</label>
+                        {form.ownerMobile && (
+                          <button
+                            type="button"
+                            className={styles.quickFillBtn}
+                            onClick={() => handleChange("whatsappNumber", form.ownerMobile)}
+                          >
+                            Same as Owner
+                          </button>
+                        )}
+                      </div>
+                      <input
+                        className="input-field font-mono"
+                        placeholder="e.g. 9876543210 (Official WhatsApp number)"
+                        value={form.whatsappNumber}
+                        onChange={(e) => handleChange("whatsappNumber", e.target.value)}
+                      />
+                      <span className={styles.fieldHint}>
+                        Official WhatsApp alerts & owner messages will be sent specifically to this number.
+                      </span>
+                    </div>
+                  </div>
                 </div>
                 <div className={clsx(styles.fieldGroup, styles.colSpan2)}>
                   <label className={styles.fieldLabel}>Email Address * (Will be login email)</label>
@@ -664,6 +747,14 @@ export default function ClassOnboardingPage() {
                   <div className={styles.reviewRow}>
                     <span className={styles.reviewLabel}>Owner Contact:</span>
                     <span className={styles.reviewValue}>{form.ownerMobile || "—"}</span>
+                  </div>
+                  <div className={styles.reviewRow}>
+                    <span className={styles.reviewLabel}>Payment Report No.:</span>
+                    <span className={clsx(styles.reviewValue, "font-mono text-xs")}>{form.paymentReportNumber || "—"}</span>
+                  </div>
+                  <div className={styles.reviewRow}>
+                    <span className={styles.reviewLabel}>WhatsApp Msg No.:</span>
+                    <span className={clsx(styles.reviewValue, "font-mono text-xs")}>{form.whatsappNumber || "—"}</span>
                   </div>
                   <div className={styles.reviewRow}>
                     <span className={styles.reviewLabel}>Email Address:</span>

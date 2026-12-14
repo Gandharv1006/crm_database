@@ -843,3 +843,25 @@
   gap: 0.5rem;
   background: var(--color-surface-1);
 }
+
+.commLabelRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.sameAsOwnerBtn {
+  font-size: 0.68rem;
+  font-weight: 600;
+  color: var(--color-brand-400);
+  background: rgba(99, 102, 241, 0.1);
+  border: 1px solid rgba(99, 102, 241, 0.25);
+  border-radius: 6px;
+  padding: 1px 7px;
+  cursor: pointer;
+}
+
+.sameAsOwnerBtn:hover {
+  background: rgba(99, 102, 241, 0.2);
+}

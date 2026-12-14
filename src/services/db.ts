@@ -3,6 +3,34 @@
 // ============================================================
 import { supabase } from "./supabase";
 
+/** Safely parses JSON stored inside crm_class_registrations.notes */
+function parseClassNotes(notes?: string | null): Record<string, any> {
+  if (!notes) return {};
+  try {
+    const parsed = JSON.parse(notes);
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+/** Validates optional 10-15 digit phone string for payment report / WhatsApp numbers */
+export function isValidPhoneInput(phone: string): boolean {
+  const trimmed = phone.trim();
+  if (!trimmed) return true;
+  const digits = trimmed.replace(/\D/g, "");
+  return digits.length >= 10 && digits.length <= 15;
+}
+
+/** Checks whether a Supabase error is due to pending communication columns on class_owners */
+function isMissingCommColumnError(error: any): boolean {
+  const msg = String(error?.message || "");
+  return (
+    (error?.code === "42703" || error?.code === "PGRST204" || msg.includes("column")) &&
+    (msg.includes("payment_report_number") || msg.includes("whatsapp_number"))
+  );
+}
+
 // Helper function to group data by month
 function groupByMonth(data: any[], dateField: string) {
   const map: Record<string, number> = {};
@@ -344,6 +372,8 @@ export async function getAllClasses(filters?: {
     
     const salespersonIds = assignmentsList.map((a) => Number(a.salesperson_id));
 
+    const parsedNotes = parseClassNotes(reg.notes);
+
     return {
       owner_id: owner.owner_id,
       registration_id: reg.registration_id || null,
@@ -353,6 +383,9 @@ export async function getAllClasses(filters?: {
       owner_name: owner.users?.full_name || "N/A",
       owner_mobile: owner.users?.mobile || owner.contact || "",
       owner_email: owner.users?.email || "",
+      payment_report_number: owner.payment_report_number || parsedNotes.paymentReportNumber || "",
+      whatsapp_number: owner.whatsapp_number || parsedNotes.whatsappNumber || "",
+      alternate_mobile: parsedNotes.alternateMobile || "",
       class_logo_url: owner.class_logo_url || (reg.notes ? (() => { try { return JSON.parse(reg.notes)?.classLogoUrl; } catch { return null; } })() : null),
       class_photo_url: owner.class_photo_url || (reg.notes ? (() => { try { return JSON.parse(reg.notes)?.classPhotoUrl; } catch { return null; } })() : null),
       owner_photo_url: owner.owner_photo_url || (reg.notes ? (() => { try { return JSON.parse(reg.notes)?.ownerPhotoUrl; } catch { return null; } })() : null),
@@ -433,6 +466,8 @@ export async function addNewClass(formData: {
   classPhotoUrl?: string;
   ownerPhotoUrl?: string;
   classLogoUrl?: string;
+  paymentReportNumber?: string;
+  whatsappNumber?: string;
 }) {
   // If username is empty (disabled credentials), use a dummy unique email
   const emailVal = formData.username
@@ -476,22 +511,42 @@ export async function addNewClass(formData: {
   }
 
   // Step 2: Insert class_owner
-  const { data: ownerData, error: ownerError } = await supabase
+  const ownerInsertPayload: Record<string, any> = {
+    user_id: userData.user_id,
+    institute_name: formData.instituteName,
+    city: formData.city,
+    contact: formData.ownerMobile,
+    institute_id: formData.instituteId,
+    device_id: formData.deviceId,
+    class_photo_url: formData.classPhotoUrl,
+    owner_photo_url: formData.ownerPhotoUrl,
+    class_logo_url: formData.classLogoUrl,
+  };
+  if (formData.paymentReportNumber !== undefined) {
+    ownerInsertPayload.payment_report_number = formData.paymentReportNumber.trim() || null;
+  }
+  if (formData.whatsappNumber !== undefined) {
+    ownerInsertPayload.whatsapp_number = formData.whatsappNumber.trim() || null;
+  }
+
+  let { data: ownerData, error: ownerError } = await supabase
     .from("class_owners")
-    .insert({
-      user_id: userData.user_id,
-      institute_name: formData.instituteName,
-      city: formData.city,
-      contact: formData.ownerMobile,
-      institute_id: formData.instituteId,
-      device_id: formData.deviceId,
-      class_photo_url: formData.classPhotoUrl,
-      owner_photo_url: formData.ownerPhotoUrl,
-      class_logo_url: formData.classLogoUrl,
-    })
+    .insert(ownerInsertPayload)
     .select()
     .single();
-  if (ownerError) throw new Error(`Failed to create class owner: ${ownerError.message}`);
+
+  if (ownerError && isMissingCommColumnError(ownerError)) {
+    console.warn("class_owners missing payment_report_number/whatsapp_number columns — retrying without them (saved in registration notes instead).");
+    const { payment_report_number: _p, whatsapp_number: _w, ...fallbackPayload } = ownerInsertPayload;
+    const retryRes = await supabase
+      .from("class_owners")
+      .insert(fallbackPayload)
+      .select()
+      .single();
+    ownerData = retryRes.data;
+    ownerError = retryRes.error;
+  }
+  if (ownerError || !ownerData) throw new Error(`Failed to create class owner: ${ownerError?.message || "Unknown error"}`);
 
   // Save CRM-provisioned Class Admin login credentials into class_owners
   const { error: credentialsError } = await supabase
@@ -1361,6 +1416,8 @@ export async function updateClassFullDetails(ownerId: number, data: {
   state?: string;
   pincode?: string;
   alternateMobile?: string;
+  paymentReportNumber?: string;
+  whatsappNumber?: string;
   classLogoUrl?: string | null;
   classPhotoUrl?: string | null;
   ownerPhotoUrl?: string | null;
@@ -1379,11 +1436,27 @@ export async function updateClassFullDetails(ownerId: number, data: {
   if (data.ownerPhotoUrl !== undefined) ownerUpdatePayload.owner_photo_url = data.ownerPhotoUrl;
   if (data.instituteId !== undefined) ownerUpdatePayload.institute_id = data.instituteId;
   if (data.deviceId !== undefined) ownerUpdatePayload.device_id = data.deviceId;
+  if (data.paymentReportNumber !== undefined) {
+    ownerUpdatePayload.payment_report_number = data.paymentReportNumber.trim() || null;
+  }
+  if (data.whatsappNumber !== undefined) {
+    ownerUpdatePayload.whatsapp_number = data.whatsappNumber.trim() || null;
+  }
 
-  const { error: ownerError } = await supabase
+  let { error: ownerError } = await supabase
     .from("class_owners")
     .update(ownerUpdatePayload)
     .eq("owner_id", ownerId);
+
+  if (ownerError && isMissingCommColumnError(ownerError)) {
+    console.warn("class_owners missing payment_report_number/whatsapp_number columns — retrying update without them (saved in registration notes instead).");
+    const { payment_report_number: _p, whatsapp_number: _w, ...fallbackPayload } = ownerUpdatePayload;
+    const retryRes = await supabase
+      .from("class_owners")
+      .update(fallbackPayload)
+      .eq("owner_id", ownerId);
+    ownerError = retryRes.error;
+  }
   if (ownerError) throw ownerError;
 
   const { data: owner } = await supabase.from("class_owners").select("user_id").eq("owner_id", ownerId).single();
@@ -1427,17 +1500,21 @@ export async function updateClassFullDetails(ownerId: number, data: {
     .eq("owner_id", ownerId);
   if (walletError) throw walletError;
 
-  const { data: reg } = await supabase.from("crm_class_registrations").select("notes, plan_type").eq("owner_id", ownerId).single();
-  let notesObj: any = {};
-  try {
-    notesObj = JSON.parse(reg?.notes || "{}");
-  } catch {
-    notesObj = { notes: reg?.notes || "" };
+  const { data: reg } = await supabase
+    .from("crm_class_registrations")
+    .select("registration_id, notes, plan_type")
+    .eq("owner_id", ownerId)
+    .maybeSingle();
+  const notesObj: any = parseClassNotes(reg?.notes);
+  if (reg?.notes && Object.keys(notesObj).length === 0) {
+    notesObj.notes = reg.notes;
   }
   notesObj.officeAddress = data.officeAddress || "";
   notesObj.state = data.state || "";
   notesObj.pincode = data.pincode || "";
   notesObj.alternateMobile = data.alternateMobile || "";
+  if (data.paymentReportNumber !== undefined) notesObj.paymentReportNumber = data.paymentReportNumber;
+  if (data.whatsappNumber !== undefined) notesObj.whatsappNumber = data.whatsappNumber;
   if (data.notes !== undefined) notesObj.notes = data.notes;
   if (data.classLogoUrl !== undefined) notesObj.classLogoUrl = data.classLogoUrl;
   if (data.classPhotoUrl !== undefined) notesObj.classPhotoUrl = data.classPhotoUrl;
@@ -1453,11 +1530,23 @@ export async function updateClassFullDetails(ownerId: number, data: {
     regUpdatePayload.plan_type = data.planType;
   }
 
-  const { error: regError } = await supabase
-    .from("crm_class_registrations")
-    .update(regUpdatePayload)
-    .eq("owner_id", ownerId);
-  if (regError) throw regError;
+  if (reg?.registration_id) {
+    const { error: regError } = await supabase
+      .from("crm_class_registrations")
+      .update(regUpdatePayload)
+      .eq("owner_id", ownerId);
+    if (regError) throw regError;
+  } else {
+    const { error: regInsertError } = await supabase
+      .from("crm_class_registrations")
+      .insert({
+        owner_id: ownerId,
+        institute_name: data.instituteName,
+        city: data.city,
+        ...regUpdatePayload,
+      });
+    if (regInsertError) throw regInsertError;
+  }
 
   if (data.salespersonIds !== undefined) {
     await supabase.from("class_salesperson_assignments").delete().eq("owner_id", ownerId);
